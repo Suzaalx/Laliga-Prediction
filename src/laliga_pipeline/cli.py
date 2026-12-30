@@ -1,37 +1,43 @@
-import argparse, logging
+"""Build the data artifacts the backend reads.
+
+    python -m laliga_pipeline.cli --data_dir data --out_dir artifacts
+
+Writes:
+    matches_clean.csv     validated played matches (canonical team IDs, odds kept)
+    team_form.csv         per-team pre-match form (earlier matches only)
+    matches_features.csv  matches with H_/A_/diff_ pre-match features
+
+Evaluation is separate: python -m laliga_pipeline.evaluate
+"""
+import argparse
+import logging
 from pathlib import Path
-from .config import Config
-from .logging_conf import setup_logging
+
+from .features import create_feature_pipeline, rolling_form, to_long
 from .loaders import load_all
-from .features import to_long, rolling_form, assemble
-from .backtest import rolling_origin
+from .logging_conf import setup_logging
 
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument("--data_dir", type=Path, required=True)
-    p.add_argument("--out_dir", type=Path, required=True)
-    p.add_argument("--windows", type=int, nargs="+", default=[5,10])
-    p.add_argument("--xi", type=float, default=0.001)
-    p.add_argument("--max_goals", type=int, default=10)
-    p.add_argument("--min_train_matches", type=int, default=380)
-    args=p.parse_args()
-    setup_logging(); log=logging.getLogger("laliga_pipeline")
 
-    cfg=Config(args.data_dir, args.out_dir, tuple(args.windows), args.xi, args.max_goals, args.min_train_matches)
-    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Build data artifacts")
+    p.add_argument("--data_dir", type=Path, default=Path("data"))
+    p.add_argument("--out_dir", type=Path, default=Path("artifacts"))
+    p.add_argument("--windows", type=int, nargs="+", default=[5, 10])
+    a = p.parse_args(argv)
+    setup_logging()
+    log = logging.getLogger("laliga_pipeline")
+    a.out_dir.mkdir(parents=True, exist_ok=True)
 
-    df=load_all(cfg.data_dir)
-    df.to_csv(cfg.out_dir/"matches_clean.csv", index=False)
+    df = load_all(a.data_dir)
+    df.to_csv(a.out_dir / "matches_clean.csv", index=False)
     log.info("Loaded %d matches across %d seasons", len(df), df["Season"].nunique())
 
-    long=to_long(df)
-    form=rolling_form(long, cfg.windows)
-    form.to_csv(cfg.out_dir/"team_form.csv", index=False)
-    features=assemble(df, form)
-    features.to_csv(cfg.out_dir/"matches_features.csv", index=False)
+    long = to_long(df)
+    form = rolling_form(long, a.windows).merge(long[["match", "team", "Date"]], on=["match", "team"])
+    form.to_csv(a.out_dir / "team_form.csv", index=False)
+    create_feature_pipeline(df, a.windows).to_csv(a.out_dir / "matches_features.csv", index=False)
+    log.info("Wrote artifacts to %s", a.out_dir)
 
-    metrics=rolling_origin(df[["Date","HomeTeam","AwayTeam","FTHG","FTAG","FTR"]], cfg.min_train_matches, cfg.xi, cfg.max_goals)
-    log.info("Backtest | n=%d | log_loss=%.4f | brier=%.4f", metrics["n"], metrics["log_loss"], metrics["brier"])
 
 if __name__ == "__main__":
     main()

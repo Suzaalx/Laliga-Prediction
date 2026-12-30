@@ -9,17 +9,18 @@ multiplied by the standard low-score correction tau on the four cells
 Score matrices are indexed matrix[home_goals, away_goals]. A home win is
 home_goals > away_goals, i.e. the strictly lower triangle.
 
-This module is the single implementation of the model. The backend, backtest,
-CLI and scripts all import it.
+This module is the single implementation of the model. The backend,
+walk-forward evaluation (walkforward.py) and CLI all import it.
 """
 from __future__ import annotations
 
 import warnings
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
+from scipy.special import gammaln
 from scipy.stats import poisson
 
 _EPS = 1e-12
@@ -107,18 +108,64 @@ def _neg_log_lik(params, home_i, away_i, gh, ga, w, n):
     return -np.sum(w * ll)
 
 
+def _nll_and_grad(params, home_i, away_i, gh, ga, w, n, log_fact):
+    """Weighted negative log-likelihood and its analytic gradient.
+
+    Where rho is clipped to the feasible interval for a match, the gradient
+    with respect to rho is taken as zero for that match (a subgradient).
+    """
+    atk = params[:n] - params[:n].mean()
+    dfn = params[n:2 * n] - params[n:2 * n].mean()
+    home_adv, rho = params[-2], params[-1]
+    lh = np.exp(atk[home_i] - dfn[away_i] + home_adv)
+    la = np.exp(atk[away_i] - dfn[home_i])
+
+    lo, hi = rho_bounds(lh, la)
+    r = np.clip(rho, lo, hi)
+    free = (r == rho).astype(float)
+    c00 = (gh == 0) & (ga == 0)
+    c01 = (gh == 0) & (ga == 1)
+    c10 = (gh == 1) & (ga == 0)
+    c11 = (gh == 1) & (ga == 1)
+    t = np.ones_like(lh)
+    t = np.where(c00, 1 - lh * la * r, t)
+    t = np.where(c01, 1 + lh * r, t)
+    t = np.where(c10, 1 + la * r, t)
+    t = np.where(c11, 1 - r, t)
+    # d tau / d log(lambda_h), d log(lambda_a), d r
+    dt_h = np.where(c00, -lh * la * r, 0.0) + np.where(c01, lh * r, 0.0)
+    dt_a = np.where(c00, -lh * la * r, 0.0) + np.where(c10, la * r, 0.0)
+    dt_r = (np.where(c00, -lh * la, 0.0) + np.where(c01, lh, 0.0)
+            + np.where(c10, la, 0.0) + np.where(c11, -1.0, 0.0))
+    floored = t <= _EPS
+    t_safe = np.where(floored, _EPS, t)
+    inv_t = np.where(floored, 0.0, 1.0 / t_safe)
+
+    ll = (gh * np.log(lh) - lh - log_fact[0]) + (ga * np.log(la) - la - log_fact[1]) + np.log(t_safe)
+    g_h = w * ((gh - lh) + dt_h * inv_t)   # d ll / d log(lambda_h)
+    g_a = w * ((ga - la) + dt_a * inv_t)   # d ll / d log(lambda_a)
+    g_r = w * dt_r * inv_t * free
+
+    g_atk = np.bincount(home_i, g_h, n) + np.bincount(away_i, g_a, n)
+    g_dfn = -np.bincount(away_i, g_h, n) - np.bincount(home_i, g_a, n)
+    grad = np.r_[g_atk - g_atk.mean(), g_dfn - g_dfn.mean(), g_h.sum(), g_r.sum()]
+    return -np.sum(w * ll), -grad
+
+
 def fit_dc_enhanced(
     df: pd.DataFrame,
     xi: float = 0.01,
     decay_type: str = "exponential",
     regularization: float = 0.0,
     min_matches_per_team: int = 10,
+    init: Optional[Dict] = None,
 ) -> Dict:
     """Fit Dixon-Coles by weighted maximum likelihood.
 
     df needs Date, HomeTeam, AwayTeam, FTHG, FTAG. Teams with fewer than
     min_matches_per_team matches are excluded from the fit (and so cannot be
     predicted); the returned dict lists the teams that were fitted.
+    init: a previous fit to warm-start from (teams it lacks start at 0).
     """
     counts = pd.concat([df["HomeTeam"], df["AwayTeam"]]).value_counts()
     keep = counts[counts >= min_matches_per_team].index
@@ -138,16 +185,24 @@ def fit_dc_enhanced(
     n = len(teams)
 
     x0 = np.r_[np.zeros(2 * n), 0.25, -0.05]
+    if init is not None:
+        for i, t in enumerate(teams):
+            x0[i] = init.get(f"attack_{t}", 0.0)
+            x0[n + i] = init.get(f"defense_{t}", 0.0)
+        x0[-2], x0[-1] = init.get("home_adv", 0.25), init.get("rho", -0.05)
+    log_fact = (gammaln(gh + 1), gammaln(ga + 1))
 
     def objective(p):
-        val = _neg_log_lik(p, home_i, away_i, gh, ga, w, n)
+        val, grad = _nll_and_grad(p, home_i, away_i, gh, ga, w, n, log_fact)
         if regularization > 0:
             val += regularization * np.sum(p[:-2] ** 2)
-        return val
+            grad = grad.copy()
+            grad[:-2] += 2 * regularization * p[:-2]
+        return val, grad
 
     bounds = [(None, None)] * (2 * n) + [(-1.0, 1.0), (-1.0, 1.0)]
-    res = minimize(objective, x0, method="L-BFGS-B", bounds=bounds,
-                   options={"maxiter": 2000, "maxfun": 500_000, "ftol": 1e-10})
+    res = minimize(objective, x0, jac=True, method="L-BFGS-B", bounds=bounds,
+                   options={"maxiter": 5000, "ftol": 1e-12, "gtol": 1e-8})
     if not res.success:
         warnings.warn(f"Optimization did not converge: {res.message}")
 
@@ -164,6 +219,7 @@ def fit_dc_enhanced(
     out["decay_type"] = decay_type
     out["log_likelihood"] = float(-res.fun)
     out["converged"] = bool(res.success)
+    out["n_matches"] = int(len(d))
     return out
 
 
