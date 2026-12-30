@@ -87,7 +87,6 @@ class MatchBase(BaseModel):
     season: str = Field(..., pattern=r"^\d{4}$")
     home_team_id: int
     away_team_id: int
-    referee: Optional[str] = Field(None, max_length=100)
     
     @validator('home_team_id', 'away_team_id')
     def teams_must_be_different(cls, v, values):
@@ -165,7 +164,6 @@ class PredictionRequest(BaseModel):
     away_team: str = Field(..., min_length=1)
     match_date: Optional[datetime] = None
     venue: Optional[str] = None
-    referee: Optional[str] = None
     
     @validator('home_team', 'away_team')
     def teams_must_be_different(cls, v, values):

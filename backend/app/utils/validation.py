@@ -20,7 +20,6 @@ class MatchDataValidator(BaseModel):
     away_goals_ht: Optional[int] = None
     result: Optional[str] = None
     result_ht: Optional[str] = None
-    referee: Optional[str] = None
     
     # Shot statistics
     home_shots: Optional[int] = None
@@ -102,13 +101,6 @@ class MatchDataValidator(BaseModel):
             raise ValueError('Corners value seems unrealistic')
         return v
     
-    @validator('referee')
-    def validate_referee(cls, v):
-        if v is not None and len(v.strip()) == 0:
-            return None
-        if v is not None and len(v) > 100:
-            raise ValueError('Referee name too long')
-        return v.strip() if v else None
 
 class TeamValidator(BaseModel):
     """Pydantic model for team validation"""
@@ -315,7 +307,6 @@ def validate_csv_data(
                     'HTAG': 'away_goals_ht',
                     'FTR': 'result',
                     'HTR': 'result_ht',
-                    'Referee': 'referee',
                     'HS': 'home_shots',
                     'AS': 'away_shots',
                     'HST': 'home_shots_target',

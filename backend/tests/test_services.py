@@ -729,8 +729,7 @@ class TestDataService:
             "HY": "2",
             "AY": "3",
             "HR": "0",
-            "AR": "1",
-            "Referee": "Antonio Mateu Lahoz"
+            "AR": "1"
         }
         
         processed = await data_service.process_match_data(raw_match)
@@ -743,7 +742,6 @@ class TestDataService:
         assert "result" in processed
         assert "home_shots" in processed
         assert "away_shots" in processed
-        assert "referee" in processed
         
         assert processed["home_goals"] == 2
         assert processed["away_goals"] == 1
@@ -834,20 +832,3 @@ class TestDataService:
         # For now, we just check that the method runs without error
         assert True
     
-    @pytest.mark.asyncio
-    async def test_calculate_referee_stats(self, data_service, sample_matches):
-        """Test referee statistics calculation"""
-        referee_name = "Test Referee"
-        stats = await data_service.calculate_referee_stats(referee_name, "2023-24")
-        
-        assert "matches_officiated" in stats
-        assert "avg_fouls_per_match" in stats
-        assert "avg_cards_per_match" in stats
-        assert "avg_goals_per_match" in stats
-        assert "home_win_rate" in stats
-        
-        # Check that values are reasonable
-        assert stats["matches_officiated"] >= 0
-        assert stats["avg_fouls_per_match"] >= 0
-        assert stats["avg_cards_per_match"] >= 0
-        assert 0 <= stats["home_win_rate"] <= 1

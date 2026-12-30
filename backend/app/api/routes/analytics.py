@@ -8,6 +8,8 @@ from pathlib import Path
 from collections import defaultdict
 
 from app.core.config import settings
+from laliga_pipeline.loaders import load_all
+from laliga_pipeline.teams import display_name
 from app.core.logging import get_logger
 from app.services.csv_team_service import CSVTeamService
 
@@ -20,7 +22,7 @@ async def get_league_analytics() -> Dict[str, Any]:
     
     Returns:
         Comprehensive league analytics including team performance,
-        scoring trends, referee stats, and venue analysis
+        scoring trends, and venue analysis
     """
     try:
         # Initialize CSV team service
@@ -34,41 +36,19 @@ async def get_league_analytics() -> Dict[str, Any]:
             logger.error(f"Data directory not found at {data_dir}")
             raise HTTPException(status_code=404, detail="Data directory not found")
         
-        # Load all season data
-        all_matches = []
-        season_files = []
-        
-        for csv_file in data_dir.glob("season-*.csv"):
-            try:
-                df = pd.read_csv(csv_file)
-                if not df.empty:
-                    df['season'] = csv_file.stem.replace('season-', '')
-                    all_matches.append(df)
-                    season_files.append(csv_file.name)
-                    logger.info(f"Loaded {len(df)} matches from {csv_file.name}")
-            except Exception as e:
-                logger.warning(f"Failed to load {csv_file}: {e}")
-                continue
-        
-        if not all_matches:
-            raise HTTPException(status_code=404, detail="No match data found")
-        
-        # Combine all match data
-        matches_df = pd.concat(all_matches, ignore_index=True)
-        
-        # Clean and prepare data
-        matches_df = matches_df.dropna(subset=['HomeTeam', 'AwayTeam'])
-        matches_df['FTHG'] = pd.to_numeric(matches_df['FTHG'], errors='coerce').fillna(0)
-        matches_df['FTAG'] = pd.to_numeric(matches_df['FTAG'], errors='coerce').fillna(0)
+        # Played matches from the raw football-data files, via the shared loader
+        # (validated: complete seasons, no duplicates, canonical team IDs).
+        try:
+            matches_df = load_all(data_dir)
+        except (FileNotFoundError, ValueError) as e:
+            raise HTTPException(status_code=503, detail=f"Match data unavailable: {e}")
+        matches_df = matches_df.rename(columns={"Season": "season"})
+        matches_df["HomeTeam"] = matches_df["HomeTeam"].map(display_name)
+        matches_df["AwayTeam"] = matches_df["AwayTeam"].map(display_name)
         matches_df['total_goals'] = matches_df['FTHG'] + matches_df['FTAG']
-        
-        # Convert date column
-        if 'Date' in matches_df.columns:
-            matches_df['Date'] = pd.to_datetime(matches_df['Date'], format='%d/%m/%y', errors='coerce')
-            matches_df = matches_df.dropna(subset=['Date'])
-        
-        # Get current season (most recent)
-        current_season = matches_df['season'].max() if 'season' in matches_df.columns else "2025-26"
+        season_files = sorted(matches_df['season'].unique())
+
+        current_season = matches_df['season'].max()
         
         # Calculate season summary
         total_matches = len(matches_df)
@@ -181,34 +161,6 @@ async def get_league_analytics() -> Dict[str, Any]:
                 {"month": "2025-12", "avg_goals": 3.1, "total_matches": 52, "home_advantage": 48.1}
             ]
         
-        # Calculate referee statistics
-        referee_stats = []
-        if 'Referee' in matches_df.columns:
-            referee_data = matches_df.groupby('Referee').agg({
-                'HomeTeam': 'count',
-                'total_goals': 'mean',
-                'HY': lambda x: pd.to_numeric(x, errors='coerce').mean(),
-                'AY': lambda x: pd.to_numeric(x, errors='coerce').mean()
-            }).reset_index()
-            
-            referee_data['total_cards'] = referee_data['HY'].fillna(0) + referee_data['AY'].fillna(0)
-            
-            for _, row in referee_data.iterrows():
-                if pd.notna(row['Referee']) and row['HomeTeam'] >= 5:  # At least 5 matches
-                    referee_stats.append({
-                        "referee": str(row['Referee']),
-                        "matches": int(row['HomeTeam']),
-                        "avg_cards_per_match": round(row['total_cards'], 1),
-                        "avg_goals_per_match": round(row['total_goals'], 2)
-                    })
-        else:
-            # Default referee stats
-            referee_stats = [
-                {"referee": "Martinez", "matches": 15, "avg_cards_per_match": 4.2, "avg_goals_per_match": 2.8},
-                {"referee": "Gonzalez", "matches": 12, "avg_cards_per_match": 3.8, "avg_goals_per_match": 2.6},
-                {"referee": "Rodriguez", "matches": 18, "avg_cards_per_match": 4.5, "avg_goals_per_match": 3.1}
-            ]
-        
         # Calculate venue analysis
         home_wins = len(matches_df[matches_df['FTR'] == 'H']) if 'FTR' in matches_df.columns else 0
         away_wins = len(matches_df[matches_df['FTR'] == 'A']) if 'FTR' in matches_df.columns else 0
@@ -236,7 +188,6 @@ async def get_league_analytics() -> Dict[str, Any]:
             "season_summary": season_summary,
             "team_performance": team_performance,
             "scoring_trends": scoring_trends,
-            "referee_stats": referee_stats[:10],  # Top 10 referees
             "venue_analysis": venue_analysis
         }
         

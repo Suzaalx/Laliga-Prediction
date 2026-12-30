@@ -69,7 +69,6 @@ async def predict_match(
             away_team=away_team,
             match_date=request.match_date,
             venue=request.venue,
-            referee=request.referee,
             db=db
         )
         

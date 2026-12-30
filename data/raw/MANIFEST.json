@@ -1,0 +1,173 @@
+{
+  "fixtures": {
+    "file": "raw/fixtures_SP1.csv",
+    "rows": 0,
+    "sha256": "80d6203d6a9c842c7162a728e3c38512f9cee09cbc66351f16fe99e50ec873bb",
+    "url": "https://www.football-data.co.uk/fixtures.csv"
+  },
+  "seasons": {
+    "2000-01": {
+      "file": "raw/SP1_0001.csv",
+      "rows": 380,
+      "sha256": "b295efaa68d5ca4700961c4974a37e9c0af1eba1b5a3b3eff2610881d502adbe",
+      "url": "https://www.football-data.co.uk/mmz4281/0001/SP1.csv"
+    },
+    "2001-02": {
+      "file": "raw/SP1_0102.csv",
+      "rows": 380,
+      "sha256": "6b578dbca42fae59bdea8d78dff430c976c609eb31bbb6fed14d483c8fcc6629",
+      "url": "https://www.football-data.co.uk/mmz4281/0102/SP1.csv"
+    },
+    "2002-03": {
+      "file": "raw/SP1_0203.csv",
+      "rows": 380,
+      "sha256": "1b0d97dec3e3c13e5fdcc215f47d64e4fc0398f47f29780638ca37a62e9cb518",
+      "url": "https://www.football-data.co.uk/mmz4281/0203/SP1.csv"
+    },
+    "2003-04": {
+      "file": "raw/SP1_0304.csv",
+      "rows": 380,
+      "sha256": "f3868b69214a3cdf6fbcf7c85743a57670c2a887822cd99df279744b564ed16f",
+      "url": "https://www.football-data.co.uk/mmz4281/0304/SP1.csv"
+    },
+    "2004-05": {
+      "file": "raw/SP1_0405.csv",
+      "rows": 380,
+      "sha256": "517d2e41b374a4172e7215fe37ba6bf95226b88ee66e0b9b5c1f40880ae23ae9",
+      "url": "https://www.football-data.co.uk/mmz4281/0405/SP1.csv"
+    },
+    "2005-06": {
+      "file": "raw/SP1_0506.csv",
+      "rows": 380,
+      "sha256": "97efa44580837ee9b50c3a89e667d36908a8f9b1b1ff5b6ee698c3984a9fbe79",
+      "url": "https://www.football-data.co.uk/mmz4281/0506/SP1.csv"
+    },
+    "2006-07": {
+      "file": "raw/SP1_0607.csv",
+      "rows": 380,
+      "sha256": "80674f6a96b154105965778073abd2cadd2d6cbb9d8956f984351d0f5a05c4fe",
+      "url": "https://www.football-data.co.uk/mmz4281/0607/SP1.csv"
+    },
+    "2007-08": {
+      "file": "raw/SP1_0708.csv",
+      "rows": 380,
+      "sha256": "fb3d7863f65dac78d5cf8af01b432b674bbd9e2084d058224deb8546bad2fe5c",
+      "url": "https://www.football-data.co.uk/mmz4281/0708/SP1.csv"
+    },
+    "2008-09": {
+      "file": "raw/SP1_0809.csv",
+      "rows": 380,
+      "sha256": "e463e61cc73a05cb129fe64de18bc5a2174c851d116615be08469bc111bc8c93",
+      "url": "https://www.football-data.co.uk/mmz4281/0809/SP1.csv"
+    },
+    "2009-10": {
+      "file": "raw/SP1_0910.csv",
+      "rows": 380,
+      "sha256": "a7893cdd88d66afea2cfa22f1b14b43cd6da0723159070324828fded3d444f17",
+      "url": "https://www.football-data.co.uk/mmz4281/0910/SP1.csv"
+    },
+    "2010-11": {
+      "file": "raw/SP1_1011.csv",
+      "rows": 380,
+      "sha256": "5b62bf130a0a851502b424a79a77900bc3ef3977ca4b9a1e261ca25b79d92454",
+      "url": "https://www.football-data.co.uk/mmz4281/1011/SP1.csv"
+    },
+    "2011-12": {
+      "file": "raw/SP1_1112.csv",
+      "rows": 380,
+      "sha256": "283709eca574d8d22a7f4ed915dbe0b4c7566b698e6c45562c6c2dc0a3ef01fe",
+      "url": "https://www.football-data.co.uk/mmz4281/1112/SP1.csv"
+    },
+    "2012-13": {
+      "file": "raw/SP1_1213.csv",
+      "rows": 380,
+      "sha256": "d06f76e576cde8d6f4dfa51fc70a1fb6bf01e700e5bb2808838cf685a644d1d7",
+      "url": "https://www.football-data.co.uk/mmz4281/1213/SP1.csv"
+    },
+    "2013-14": {
+      "file": "raw/SP1_1314.csv",
+      "rows": 380,
+      "sha256": "d7a71640628bced0fef0d38c4ccf20cb96f6b9cc433df01a1b613b644ca9dc19",
+      "url": "https://www.football-data.co.uk/mmz4281/1314/SP1.csv"
+    },
+    "2014-15": {
+      "file": "raw/SP1_1415.csv",
+      "rows": 380,
+      "sha256": "28c64013605cde831af022c4192616464550afd0ed9ca96cc59afe67ca5a9009",
+      "url": "https://www.football-data.co.uk/mmz4281/1415/SP1.csv"
+    },
+    "2015-16": {
+      "file": "raw/SP1_1516.csv",
+      "rows": 380,
+      "sha256": "f8e59217c158bd1bac302bcfc8555b88661dfe065571809bf51c1df69753d977",
+      "url": "https://www.football-data.co.uk/mmz4281/1516/SP1.csv"
+    },
+    "2016-17": {
+      "file": "raw/SP1_1617.csv",
+      "rows": 380,
+      "sha256": "6f5794a69decfb863ecb6a0b865ffd3241eb5028035d9f19c48a299c5baa8f9a",
+      "url": "https://www.football-data.co.uk/mmz4281/1617/SP1.csv"
+    },
+    "2017-18": {
+      "file": "raw/SP1_1718.csv",
+      "rows": 380,
+      "sha256": "5786719e06d1a5387cb90fac71597c890f496df19e8e1aa868bbc852f7e730fd",
+      "url": "https://www.football-data.co.uk/mmz4281/1718/SP1.csv"
+    },
+    "2018-19": {
+      "file": "raw/SP1_1819.csv",
+      "rows": 380,
+      "sha256": "9b8cece2c85e90e382b30dc4fc5046534f12c6d2b0efa74cd7d1d52e90a0c201",
+      "url": "https://www.football-data.co.uk/mmz4281/1819/SP1.csv"
+    },
+    "2019-20": {
+      "file": "raw/SP1_1920.csv",
+      "rows": 380,
+      "sha256": "a05d5d60eee0b1414c56d6d6817f860cdc620e206234069a1886c98a8cb318da",
+      "url": "https://www.football-data.co.uk/mmz4281/1920/SP1.csv"
+    },
+    "2020-21": {
+      "file": "raw/SP1_2021.csv",
+      "rows": 380,
+      "sha256": "b4137db923101f464e8403c4973acbfaf7d71724ce93b4336fad580e894d9591",
+      "url": "https://www.football-data.co.uk/mmz4281/2021/SP1.csv"
+    },
+    "2021-22": {
+      "file": "raw/SP1_2122.csv",
+      "rows": 380,
+      "sha256": "2d9e619700712823d15716c07715133f8c3b1a09046930dcfc785a38633dee2e",
+      "url": "https://www.football-data.co.uk/mmz4281/2122/SP1.csv"
+    },
+    "2022-23": {
+      "file": "raw/SP1_2223.csv",
+      "rows": 380,
+      "sha256": "53348112526b5165539df240be350083989bb258f30c0ff7cacbc0165ca7e4b3",
+      "url": "https://www.football-data.co.uk/mmz4281/2223/SP1.csv"
+    },
+    "2023-24": {
+      "file": "raw/SP1_2324.csv",
+      "rows": 380,
+      "sha256": "5323f596c7ed318e4bce95557a369d809d98501fa499ea5f41350cd45cf3c7d9",
+      "url": "https://www.football-data.co.uk/mmz4281/2324/SP1.csv"
+    },
+    "2024-25": {
+      "file": "raw/SP1_2425.csv",
+      "rows": 380,
+      "sha256": "c086e96d6a53f6e6c0fce4e35db0d1728c773b4362323da0161a34769e315a36",
+      "url": "https://www.football-data.co.uk/mmz4281/2425/SP1.csv"
+    },
+    "2025-26": {
+      "file": "raw/SP1_2526.csv",
+      "rows": 380,
+      "sha256": "4ca2e285f3ee0702f6bc55fcaa4f5a15cb3aef6220735a1d15398131e21d63f5",
+      "url": "https://www.football-data.co.uk/mmz4281/2526/SP1.csv"
+    },
+    "2026-27": {
+      "file": "raw/SP1_2627.csv",
+      "rows": 172,
+      "sha256": "7cba46bfcd9b539a552cd48981f60739072589bcc38b1785595e982978e0e70b",
+      "url": "https://www.football-data.co.uk/mmz4281/2627/SP1.csv"
+    }
+  },
+  "source": "https://www.football-data.co.uk/"
+}
