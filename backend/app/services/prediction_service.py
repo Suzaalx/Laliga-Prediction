@@ -196,7 +196,6 @@ class PredictionService:
         away_team: Team,
         match_date: datetime,
         venue: Optional[str] = None,
-        referee: Optional[str] = None,
         db: Session = None
     ) -> PredictionResponse:
         """Generate prediction for a single match"""
@@ -251,7 +250,6 @@ class PredictionService:
                 model_version=self.model_version,
                 created_at=datetime.utcnow(),
                 venue=venue or "home",
-                referee=referee,
                 features={
                     "home_attack_strength": home_stats["attack_strength"],
                     "home_defense_strength": home_stats["defense_strength"],

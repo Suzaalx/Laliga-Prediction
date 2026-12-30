@@ -38,12 +38,6 @@ interface LeagueAnalytics {
     total_matches: number;
     home_advantage: number;
   }>;
-  referee_stats: Array<{
-    referee: string;
-    matches: number;
-    avg_cards_per_match: number;
-    avg_goals_per_match: number;
-  }>;
   venue_analysis: Array<{
     venue_type: string;
     matches: number;
@@ -138,7 +132,7 @@ export default function AnalyticsPage() {
     );
   }
 
-  const { season_summary, team_performance, scoring_trends, referee_stats, venue_analysis } = analytics;
+  const { season_summary, team_performance, scoring_trends, venue_analysis } = analytics;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
@@ -223,7 +217,6 @@ export default function AnalyticsPage() {
           <TabsList>
             <TabsTrigger value="performance">Team Performance</TabsTrigger>
             <TabsTrigger value="trends">Scoring Trends</TabsTrigger>
-            <TabsTrigger value="referees">Referee Analysis</TabsTrigger>
             <TabsTrigger value="venues">Venue Statistics</TabsTrigger>
           </TabsList>
 
@@ -316,30 +309,6 @@ export default function AnalyticsPage() {
                         strokeWidth={2}
                       />
                     </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="referees" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Referee Statistics</CardTitle>
-                <CardDescription>Match control and consistency metrics</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-80">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={referee_stats.slice(0, 10)}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="referee" angle={-45} textAnchor="end" height={100} />
-                      <YAxis />
-                      <Tooltip />
-                      <Legend />
-                      <Bar dataKey="avg_cards_per_match" fill="#ff8042" name="Avg Cards/Match" />
-                      <Bar dataKey="avg_goals_per_match" fill="#8884d8" name="Avg Goals/Match" />
-                    </BarChart>
                   </ResponsiveContainer>
                 </div>
               </CardContent>

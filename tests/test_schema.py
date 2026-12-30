@@ -1,13 +1,23 @@
 import pandas as pd
+import pytest
+from pandera.errors import SchemaError
+
 from laliga_pipeline.data_schema import MatchSchema
 
+
+def _row(**kw):
+    row = {"Date": pd.Timestamp("2024-08-15"), "Season": "2024-25", "HomeTeam": "barcelona",
+           "AwayTeam": "real-madrid", "FTHG": 2, "FTAG": 1, "FTR": "H",
+           "MatchId": "2024-25:barcelona:real-madrid"}
+    row.update(kw)
+    return pd.DataFrame([row])
+
+
 def test_schema_validates_minimal_row():
-    row = {
-        "Date":"15/08/24","HomeTeam":"Barcelona","AwayTeam":"Real Madrid",
-        "FTHG":2,"FTAG":1,"FTR":"H","HTHG":1,"HTAG":1,"HTR":"D",
-        "Referee":"","HS":10,"AS":8,"HST":5,"AST":4,"HF":12,"AF":10,
-        "HC":5,"AC":3,"HY":2,"AY":3,"HR":0,"AR":0
-    }
-    df = pd.DataFrame([row])
-    out = MatchSchema.validate(df)
-    assert "Date" in out.columns
+    assert "Date" in MatchSchema.validate(_row()).columns
+
+
+@pytest.mark.parametrize("bad", [{"HomeTeam": "Barcelona"}, {"FTHG": -1}, {"FTR": "X"}, {"Season": "2024"}])
+def test_schema_rejects_bad_rows(bad):
+    with pytest.raises(SchemaError):
+        MatchSchema.validate(_row(**bad))

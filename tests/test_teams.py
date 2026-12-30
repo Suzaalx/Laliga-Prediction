@@ -1,7 +1,6 @@
 """One canonical team ID per club; unknown names fail loudly."""
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 from laliga_pipeline.teams import TEAMS, UnknownTeamError, canonical_team, display_name
@@ -11,8 +10,10 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 
 def _raw_names():
     names = set()
-    for f in sorted(DATA.glob("*.csv")):
-        df = pd.read_csv(f, encoding_errors="replace")
+    from laliga_pipeline.football_data import parse_csv
+
+    for f in sorted((DATA / "raw").glob("SP1_*.csv")):
+        df = parse_csv(f.read_bytes())
         for col in ("HomeTeam", "AwayTeam"):
             if col in df:
                 names.update(df[col].dropna().astype(str))

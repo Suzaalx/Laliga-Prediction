@@ -63,9 +63,6 @@ class Match(Base):
     home_red_cards = Column(Integer, nullable=True)
     away_red_cards = Column(Integer, nullable=True)
     
-    # Officials
-    referee = Column(String(100), nullable=True)
-    
     # Metadata
     is_completed = Column(Boolean, default=False)
     
@@ -190,31 +187,6 @@ class ModelMetadata(Base):
     # Deployment status
     is_active = Column(Boolean, default=False)
     deployment_date = Column(DateTime, nullable=True)
-    
-    # Timestamps
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-class RefereeStats(Base):
-    """Referee statistics for modeling discipline effects"""
-    __tablename__ = "referee_stats"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    referee_name = Column(String(100), nullable=False, index=True)
-    season = Column(String(10), nullable=False)
-    
-    # Match statistics
-    matches_officiated = Column(Integer, default=0)
-    
-    # Discipline averages
-    avg_yellow_cards_per_match = Column(Float, default=0.0)
-    avg_red_cards_per_match = Column(Float, default=0.0)
-    avg_fouls_per_match = Column(Float, default=0.0)
-    
-    # Goal statistics
-    avg_goals_per_match = Column(Float, default=0.0)
-    avg_home_goals = Column(Float, default=0.0)
-    avg_away_goals = Column(Float, default=0.0)
     
     # Timestamps
     created_at = Column(DateTime(timezone=True), server_default=func.now())

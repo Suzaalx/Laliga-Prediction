@@ -2,7 +2,7 @@
 
 This module provides comprehensive feature engineering capabilities for football match data,
 including rolling statistics, per-90 minute calculations, head-to-head records, momentum
-indicators, and venue/referee effects.
+indicators, and venue effects.
 
 Key Features:
 - Rolling form calculations with configurable windows
@@ -10,14 +10,13 @@ Key Features:
 - Head-to-head historical performance
 - Momentum and streak detection
 - Venue-specific performance metrics
-- Referee tendency analysis
 - Enhanced long-format data transformation
 
 The pipeline transforms raw match data into ML-ready features that capture:
 - Team attacking/defensive strength
 - Recent form and momentum
 - Historical matchup patterns
-- Contextual factors (venue, referee)
+- Contextual factors (venue)
 """
 
 import pandas as pd
@@ -43,10 +42,6 @@ def to_long_enhanced(df: pd.DataFrame) -> pd.DataFrame:
         if col in df.columns:
             home_cols.append(col)
     
-    # Add referee column if exists
-    if "Referee" in df.columns:
-        home_cols.append("Referee")
-    
     home = df[home_cols].copy()
     home["team"] = home["HomeTeam"]
     home["opp"] = home["AwayTeam"]
@@ -71,9 +66,6 @@ def to_long_enhanced(df: pd.DataFrame) -> pd.DataFrame:
         if col in df.columns:
             away_cols.append(col)
     
-    if "Referee" in df.columns:
-        away_cols.append("Referee")
-    
     away = df[away_cols].copy()
     away["team"] = away["AwayTeam"]
     away["opp"] = away["HomeTeam"]
@@ -93,10 +85,6 @@ def to_long_enhanced(df: pd.DataFrame) -> pd.DataFrame:
     # Standard columns for concatenation
     base_cols = ["Date", "Season", "team", "opp", "gf", "ga", "shots", "sot", 
                 "fouls", "corners", "yellows", "reds", "home", "venue"]
-    
-    # Add referee if available
-    if "Referee" in df.columns:
-        base_cols.append("Referee")
     
     long_df = pd.concat([home[base_cols], away[base_cols]], ignore_index=True)
     
@@ -128,9 +116,8 @@ def calculate_per_90_features(long_df: pd.DataFrame,
 def rolling_form_enhanced(long_df: pd.DataFrame, 
                          windows: Sequence[int],
                          include_venue: bool = True,
-                         include_referee: bool = True,
                          include_opponent: bool = True) -> pd.DataFrame:
-    """Enhanced rolling form calculation with venue, referee, and opponent-specific features."""
+    """Enhanced rolling form calculation with venue and opponent-specific features."""
     long_df = long_df.sort_values(["team", "Date"]).copy()
     
     # Base features to aggregate
@@ -175,30 +162,6 @@ def rolling_form_enhanced(long_df: pd.DataFrame,
                     venue_rolling.columns = (["team", "Date"] + 
                                            [f"{col}_{venue}_r{w}" for col in venue_rolling.columns[2:]])
                     results.append(venue_rolling)
-        
-        # Referee-specific features (if referee data available)
-        if include_referee and "Referee" in long_df.columns:
-            referee_stats = (long_df.groupby(["team", "Referee"])
-                           .agg({col: "mean" for col in ["fouls", "yellows", "reds"] 
-                                if col in long_df.columns})
-                           .reset_index())
-            
-            if len(referee_stats) > 0:
-                # Get recent referee tendencies
-                recent_ref = (long_df.groupby("Referee")
-                            .tail(20)  # Last 20 matches per referee
-                            .groupby("Referee")
-                            .agg({col: "mean" for col in ["fouls", "yellows", "reds"] 
-                                 if col in long_df.columns})
-                            .reset_index())
-                
-                recent_ref.columns = ["Referee"] + [f"ref_{col}_tendency" 
-                                                   for col in recent_ref.columns[1:]]
-                
-                # Merge with main data
-                overall = overall.merge(long_df[["team", "Date", "Referee"]], 
-                                      on=["team", "Date"], how="left")
-                overall = overall.merge(recent_ref, on="Referee", how="left")
         
         # Combine all results for this window
         window_result = results[0]
@@ -352,8 +315,7 @@ def create_feature_pipeline(df: pd.DataFrame,
                            windows: Sequence[int] = [5, 10, 20],
                            include_h2h: bool = True,
                            include_momentum: bool = True,
-                           include_venue: bool = True,
-                           include_referee: bool = True) -> pd.DataFrame:
+                           include_venue: bool = True) -> pd.DataFrame:
     """Complete feature engineering pipeline."""
     print("Starting feature engineering pipeline...")
     
@@ -368,8 +330,7 @@ def create_feature_pipeline(df: pd.DataFrame,
     # Step 3: Calculate rolling form features
     print("Calculating rolling form features...")
     form_features = rolling_form_enhanced(long_df, windows, 
-                                         include_venue=include_venue,
-                                         include_referee=include_referee)
+                                         include_venue=include_venue)
     
     # Step 4: Calculate head-to-head features
     h2h_features = None
@@ -399,7 +360,6 @@ def rolling_form(long_df: pd.DataFrame, windows: Sequence[int]) -> pd.DataFrame:
     """Original rolling_form function for backward compatibility."""
     return rolling_form_enhanced(long_df, windows, 
                                 include_venue=False, 
-                                include_referee=False, 
                                 include_opponent=False)
 
 def assemble(df: pd.DataFrame, form: pd.DataFrame) -> pd.DataFrame:
@@ -407,5 +367,5 @@ def assemble(df: pd.DataFrame, form: pd.DataFrame) -> pd.DataFrame:
     return assemble_enhanced(df, form)
 
 # Enhanced feature engineering provides comprehensive match prediction features
-# including per-90 statistics, venue effects, referee tendencies, head-to-head
+# including per-90 statistics, venue effects, head-to-head
 # history, momentum indicators, and rolling form across multiple time windows.

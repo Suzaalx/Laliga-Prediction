@@ -8,7 +8,7 @@ from pathlib import Path
 import csv
 from io import StringIO
 
-from app.models.models import Match, Team, TeamStats, RefereeStats
+from app.models.models import Match, Team, TeamStats
 from app.models.schemas import MatchCreate, TeamCreate
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -92,7 +92,7 @@ class DataService:
             # Validate required columns
             required_columns = [
                 'Date', 'HomeTeam', 'AwayTeam', 'FTHG', 'FTAG', 'FTR',
-                'HTHG', 'HTAG', 'HTR', 'Referee'
+                'HTHG', 'HTAG', 'HTR'
             ]
             
             missing_columns = [col for col in required_columns if col not in df.columns]
@@ -105,9 +105,8 @@ class DataService:
             # Insert data into database
             ingestion_stats = await self._insert_matches(processed_matches, db)
             
-            # Update team and referee statistics
+            # Update team statistics
             await self._update_team_stats(season, db)
-            await self._update_referee_stats(season, db)
             
             logger.info(f"Successfully ingested {ingestion_stats['matches_inserted']} matches for season {season}")
             
@@ -154,7 +153,6 @@ class DataService:
                     'ht_away_goals': int(row['HTAG']) if pd.notna(row['HTAG']) else None,
                     'result': row['FTR'] if pd.notna(row['FTR']) else None,
                     'ht_result': row['HTR'] if pd.notna(row['HTR']) else None,
-                    'referee': row['Referee'] if pd.notna(row['Referee']) else None,
                     
                     # Shot statistics
                     'home_shots': int(row['HS']) if 'HS' in row and pd.notna(row['HS']) else None,
@@ -260,7 +258,6 @@ class DataService:
                         ht_away_goals=match_data['ht_away_goals'],
                         result=match_data['result'],
                         ht_result=match_data['ht_result'],
-                        referee=match_data['referee'],
                         home_shots=match_data['home_shots'],
                         away_shots=match_data['away_shots'],
                         home_shots_target=match_data['home_shots_target'],
@@ -503,113 +500,6 @@ class DataService:
             'form_score': 0.0
         }
     
-    async def _update_referee_stats(
-        self,
-        season: str,
-        db: Session
-    ) -> None:
-        """Update referee statistics for the season"""
-        
-        try:
-            # Get all referees for the season
-            referees = db.query(Match.referee).filter(
-                and_(
-                    Match.season == season,
-                    Match.referee.isnot(None)
-                )
-            ).distinct().all()
-            
-            for (referee_name,) in referees:
-                if not referee_name:
-                    continue
-                
-                # Get all matches for this referee
-                referee_matches = db.query(Match).filter(
-                    and_(
-                        Match.referee == referee_name,
-                        Match.season == season,
-                        Match.home_goals.isnot(None)
-                    )
-                ).all()
-                
-                if not referee_matches:
-                    continue
-                
-                # Calculate referee stats
-                stats = await self._calculate_referee_season_stats(referee_matches)
-                
-                # Update or create referee stats
-                existing_stats = db.query(RefereeStats).filter(
-                    and_(
-                        RefereeStats.referee_name == referee_name,
-                        RefereeStats.season == season
-                    )
-                ).first()
-                
-                if existing_stats:
-                    # Update existing stats
-                    for key, value in stats.items():
-                        setattr(existing_stats, key, value)
-                    existing_stats.updated_at = datetime.utcnow()
-                else:
-                    # Create new stats
-                    new_stats = RefereeStats(
-                        referee_name=referee_name,
-                        season=season,
-                        **stats
-                    )
-                    db.add(new_stats)
-            
-            db.commit()
-            
-        except Exception as e:
-            logger.error(f"Failed to update referee stats: {e}")
-            db.rollback()
-    
-    async def _calculate_referee_season_stats(
-        self,
-        matches: List[Match]
-    ) -> Dict[str, Any]:
-        """Calculate referee statistics for a season"""
-        
-        total_matches = len(matches)
-        
-        if total_matches == 0:
-            return {
-                'matches_officiated': 0,
-                'avg_goals_per_match': 0.0,
-                'avg_yellow_cards_per_match': 0.0,
-                'avg_red_cards_per_match': 0.0,
-                'avg_fouls_per_match': 0.0,
-                'home_win_percentage': 0.0,
-                'away_win_percentage': 0.0,
-                'draw_percentage': 0.0
-            }
-        
-        # Goals
-        total_goals = sum((m.home_goals or 0) + (m.away_goals or 0) for m in matches)
-        
-        # Cards and fouls
-        total_yellow_cards = sum((m.home_yellow_cards or 0) + (m.away_yellow_cards or 0) for m in matches)
-        total_red_cards = sum((m.home_red_cards or 0) + (m.away_red_cards or 0) for m in matches)
-        total_fouls = sum((m.home_fouls or 0) + (m.away_fouls or 0) for m in matches)
-        
-        # Results
-        home_wins = len([m for m in matches if (m.home_goals or 0) > (m.away_goals or 0)])
-        away_wins = len([m for m in matches if (m.away_goals or 0) > (m.home_goals or 0)])
-        draws = len([m for m in matches if (m.home_goals or 0) == (m.away_goals or 0)])
-        
-        return {
-            'matches_officiated': total_matches,
-            'avg_goals_per_match': total_goals / total_matches,
-            'avg_yellow_cards_per_match': total_yellow_cards / total_matches,
-            'avg_red_cards_per_match': total_red_cards / total_matches,
-            'avg_fouls_per_match': total_fouls / total_matches,
-            'home_win_percentage': (home_wins / total_matches) * 100,
-            'away_win_percentage': (away_wins / total_matches) * 100,
-            'draw_percentage': (draws / total_matches) * 100
-        }
-    
     async def get_data_summary(
         self,
         db: Session
@@ -635,10 +525,6 @@ class DataService:
                 func.max(Match.date).label('latest')
             ).first()
             
-            # Count referees
-            total_referees = db.query(
-                func.count(func.distinct(Match.referee))
-            ).filter(Match.referee.isnot(None)).scalar()
             
             # Get data source information
             data_source_info = get_approved_data_source()
@@ -647,7 +533,6 @@ class DataService:
             return {
                 'total_matches': total_matches,
                 'total_teams': total_teams,
-                'total_referees': total_referees,
                 'seasons': {
                     season: count for season, count in season_counts
                 },
