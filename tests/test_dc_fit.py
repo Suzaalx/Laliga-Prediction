@@ -62,3 +62,36 @@ def test_too_few_matches_raises_instead_of_fitting_nothing():
     df, _, _ = _simulate(n_teams=4, rounds=1)
     with pytest.raises(ValueError):
         fit_dc_enhanced(df, min_matches_per_team=100)
+
+
+def test_analytic_gradient_matches_finite_differences():
+    from scipy.optimize import approx_fprime
+    from scipy.special import gammaln
+
+    from laliga_pipeline.dc_model import _neg_log_lik, _nll_and_grad
+
+    df, _, _ = _simulate(n_teams=6, rounds=3)
+    teams = sorted(set(df.HomeTeam))
+    idx = {t: i for i, t in enumerate(teams)}
+    h, a = df.HomeTeam.map(idx).values, df.AwayTeam.map(idx).values
+    gh, ga = df.FTHG.values, df.FTAG.values
+    w = np.linspace(0.3, 1.0, len(df))
+    n = len(teams)
+    lf = (gammaln(gh + 1), gammaln(ga + 1))
+    rng = np.random.default_rng(3)
+    for _ in range(5):
+        p = np.r_[rng.normal(0, 0.3, 2 * n), 0.3, rng.uniform(-0.15, 0.1)]
+        val, grad = _nll_and_grad(p, h, a, gh, ga, w, n, lf)
+        assert val == pytest.approx(_neg_log_lik(p, h, a, gh, ga, w, n), rel=1e-10)
+        num = approx_fprime(p, lambda q: _neg_log_lik(q, h, a, gh, ga, w, n), 1e-7)
+        # Compare the gradient projected onto the identifiable (zero-mean) directions.
+        proj = lambda g: np.r_[g[:n] - g[:n].mean(), g[n:2*n] - g[n:2*n].mean(), g[-2:]]  # noqa: E731
+        assert np.allclose(proj(grad), proj(num), atol=1e-4)
+
+
+def test_warm_start_reaches_same_optimum():
+    df, _, _ = _simulate()
+    cold = fit_dc_enhanced(df, xi=0.001, min_matches_per_team=1)
+    warm = fit_dc_enhanced(df, xi=0.001, min_matches_per_team=1, init=cold)
+    for k in ("home_adv", "rho", "attack_t0", "defense_t3"):
+        assert warm[k] == pytest.approx(cold[k], abs=1e-4)

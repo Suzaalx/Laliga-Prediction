@@ -23,18 +23,3 @@ def test_predict_returns_oriented_normalised_probabilities(tmp_path):
     assert out["predicted_outcome"] == "Home Win"
     rev = m.predict("weak", "strong")["probabilities"]
     assert rev["away_win"] > rev["home_win"]
-
-
-def test_quick_evaluation_scores_every_match(tmp_path):
-    rows = []
-    for i in range(160):
-        home, away = ("strong", "weak") if i % 2 == 0 else ("weak", "strong")
-        hg, ag = (2, 0) if home == "strong" else (0, 2)
-        rows.append({"HomeTeam": home, "AwayTeam": away, "FTHG": hg, "FTAG": ag,
-                     "FTR": "H" if hg > ag else "A"})
-    df = pd.DataFrame(rows)
-    m = SmartDixonColesModel(cache_dir=str(tmp_path))
-    perf = m._quick_evaluation(df, PARAMS, test_size=100)
-    assert perf["test_matches"] == 100
-    assert perf["accuracy"] == pytest.approx(1.0)
-    assert 0 < perf["log_loss"] < np.log(3)

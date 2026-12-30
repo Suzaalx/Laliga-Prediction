@@ -16,3 +16,4 @@ include = ["laliga_pipeline*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"

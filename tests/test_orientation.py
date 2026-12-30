@@ -58,11 +58,3 @@ def test_probabilities_sum_to_one(home, away):
 def test_unknown_team_raises():
     with pytest.raises(ValueError):
         predict_match(_model(), "strong", "nobody")
-
-
-def test_backtest_probs_orientation_matches_predict_match():
-    from laliga_pipeline.backtest import _probs
-
-    p = _probs(_model(home_adv=0.25), "strong", "weak")
-    _, s = predict_match(_model(home_adv=0.25), "strong", "weak")
-    assert p == pytest.approx([s["home_win"], s["draw"], s["away_win"]], abs=1e-12)

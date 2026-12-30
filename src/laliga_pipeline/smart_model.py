@@ -10,7 +10,6 @@ from datetime import datetime
 from .model_cache import ModelCache
 from .dc_model import fit_dc_enhanced, predict_match
 from .loaders import load_all
-from .features import to_long_enhanced
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +65,9 @@ class SmartDixonColesModel:
         training_time = (datetime.now() - start_time).total_seconds()
         logger.info(f"Model training completed in {training_time:.2f} seconds")
         
-        # Quick performance evaluation on recent data
-        performance = self._quick_evaluation(matches, params)
-        performance['training_time_seconds'] = training_time
+        # Out-of-sample performance comes from the walk-forward evaluation
+        # (python -m laliga_pipeline.evaluate), not from the training data.
+        performance = {'training_time_seconds': training_time}
         
         # Cache the model
         model_key = self.cache.save_model(
@@ -84,51 +83,10 @@ class SmartDixonColesModel:
         }
         
         logger.info(f"Model cached with key: {model_key}")
-        logger.info("In-sample check on last %s matches: %s", performance.get('test_matches'), performance)
         
         return self.current_model
     
-    def _quick_evaluation(self, matches: pd.DataFrame, params: Dict, 
-                         test_size: int = 100) -> Dict:
-        """Quick model evaluation on recent matches."""
-        if len(matches) < test_size + 50:
-            return {}
-            
-        # Use last test_size matches for evaluation
-        train_data = matches.iloc[:-test_size].copy()
-        test_data = matches.iloc[-test_size:].copy()
-        
-        correct_predictions = 0
-        total_log_loss = 0.0
-        scored = 0
-        skipped = 0
-        outcome_index = {'H': 0, 'D': 1, 'A': 2}
 
-        for _, row in test_data.iterrows():
-            try:
-                _, summary = predict_match(params, row['HomeTeam'], row['AwayTeam'])
-            except ValueError:
-                skipped += 1  # team not in the fitted model
-                continue
-            probs = np.array([summary['home_win'], summary['draw'], summary['away_win']])
-            actual = outcome_index[row['FTR']]
-            correct_predictions += int(np.argmax(probs) == actual)
-            total_log_loss -= np.log(max(probs[actual], 1e-12))
-            scored += 1
-
-        if scored == 0:
-            return {'test_matches': 0, 'skipped_unfitted': skipped}
-
-        return {
-            # In-sample: params were fitted on data that includes these matches.
-            'in_sample': True,
-            'accuracy': correct_predictions / scored,
-            'log_loss': total_log_loss / scored,
-            'test_matches': scored,
-            'skipped_unfitted': skipped,
-            'evaluation_date': datetime.now().isoformat()
-        }
-    
     def predict(self, home_team: str, away_team: str) -> Dict:
         """Make prediction for a match."""
         if self.current_params is None:
