@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from collections import defaultdict
 
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.csv_team_service import CSVTeamService
 
@@ -25,9 +26,7 @@ async def get_league_analytics() -> Dict[str, Any]:
         # Initialize CSV team service
         csv_service = CSVTeamService()
         
-        # Get data directory path - use absolute path
-        project_root = Path("/Users/boksi/Developer/laliga_pipeline")
-        data_dir = project_root / "data"
+        data_dir = Path(settings.DATA_DIR).resolve()
         logger.info(f"Looking for CSV files in: {data_dir}")
         logger.info(f"Data directory exists: {data_dir.exists()}")
         

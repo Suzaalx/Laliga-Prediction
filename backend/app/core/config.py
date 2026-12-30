@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # Data Source Configuration
     DATA_SOURCE_TYPE: str = "artifacts"  # Only allow 'artifacts' for production
     ARTIFACTS_DIR: str = "../artifacts"
+    # Raw season CSVs. Relative paths resolve against the backend working
+    # directory; override with the DATA_DIR environment variable.
+    DATA_DIR: str = "../data"
     MATCHES_CSV_FILE: str = "matches_clean.csv"
     ALLOWED_DATA_SOURCES: List[str] = ["artifacts"]  # Restrict to artifacts only
     VALIDATE_DATA_SOURCE: bool = True  # Enforce data source validation

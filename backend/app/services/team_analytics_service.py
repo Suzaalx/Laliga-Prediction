@@ -3,13 +3,14 @@ import os
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import numpy as np
+from app.core.config import settings
 from app.core.logging import get_logger
 
 logger = get_logger("team_analytics")
 
 class TeamAnalyticsService:
     def __init__(self):
-        self.artifacts_path = "/Users/boksi/Developer/laliga_pipeline/artifacts"
+        self.artifacts_path = settings.ARTIFACTS_DIR
         self._team_form_df = None
         self._matches_features_df = None
         self._matches_clean_df = None

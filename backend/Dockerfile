@@ -19,14 +19,17 @@ RUN apt-get update \
         curl \
         && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.txt .
-
-# Install Python dependencies
+# Build context is the repository root (see docker-compose.yml) so the shared
+# model package in src/laliga_pipeline can be installed.
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY pyproject.toml /opt/laliga/pyproject.toml
+COPY src /opt/laliga/src
+RUN pip install --no-cache-dir /opt/laliga
+
 # Copy application code
-COPY . .
+COPY backend/ .
 
 # Create non-root user for security
 RUN groupadd -r appuser && useradd -r -g appuser appuser

@@ -5,6 +5,8 @@ from sqlalchemy import and_, or_, func
 import numpy as np
 import uuid
 
+from laliga_pipeline.dc_model import outcome_probs, score_matrix
+
 from app.models.models import Team, Match, Prediction, TeamStats
 from app.models.schemas import (
     PredictionResponse, TeamResponse, MatchResult, VenueType
@@ -164,41 +166,12 @@ class PredictionService:
             np.log(home_stats["defense_strength"])
         )
         
-        # Calculate probabilities for different scorelines
-        max_goals = 6
-        probabilities = np.zeros((max_goals + 1, max_goals + 1))
-        
-        for home_goals in range(max_goals + 1):
-            for away_goals in range(max_goals + 1):
-                # Basic Poisson probability
-                prob = (
-                    (lambda_home ** home_goals * np.exp(-lambda_home)) / np.math.factorial(home_goals) *
-                    (lambda_away ** away_goals * np.exp(-lambda_away)) / np.math.factorial(away_goals)
-                )
-                
-                # Dixon-Coles low-score correction
-                if home_goals <= 1 and away_goals <= 1:
-                    rho = -0.1  # Correlation parameter
-                    if home_goals == 0 and away_goals == 0:
-                        prob *= (1 - lambda_home * lambda_away * rho)
-                    elif home_goals == 0 and away_goals == 1:
-                        prob *= (1 + lambda_home * rho)
-                    elif home_goals == 1 and away_goals == 0:
-                        prob *= (1 + lambda_away * rho)
-                    elif home_goals == 1 and away_goals == 1:
-                        prob *= (1 - rho)
-                
-                probabilities[home_goals, away_goals] = prob
-        
-        # Normalize probabilities
-        total_prob = np.sum(probabilities)
-        probabilities /= total_prob
-        
-        # Calculate match outcome probabilities
-        home_win_prob = np.sum(probabilities[np.triu_indices_from(probabilities, k=1)])
-        away_win_prob = np.sum(probabilities[np.tril_indices_from(probabilities, k=-1)])
-        draw_prob = np.sum(np.diag(probabilities))
-        
+        # Scoreline matrix[home_goals, away_goals] and outcome probabilities
+        # from the shared model package (single implementation).
+        rho = -0.1  # Correlation parameter
+        probabilities = score_matrix(lambda_home, lambda_away, rho, max_goals=6)
+        home_win_prob, draw_prob, away_win_prob = outcome_probs(probabilities)
+
         # Calculate expected goals
         expected_home_goals = lambda_home
         expected_away_goals = lambda_away

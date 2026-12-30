@@ -11,7 +11,6 @@ from app.services import (
     DataService
 )
 from app.models.database import Team, Match, Model
-from app.utils import DixonColesModel
 
 class TestPredictionService:
     """Test PredictionService functionality"""

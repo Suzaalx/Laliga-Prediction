@@ -10,5 +10,6 @@ def test_fit_dc_small():
         "FTAG":[0,1,1,1],
         "FTR": ["H","H","A","D"]
     })
-    params = fit_dc(d.iloc[:3], xi=0.001)
+    params = fit_dc(d.iloc[:3], xi=0.001, min_matches_per_team=1)
     assert set(["home_adv","rho"]).issubset(params.keys())
+    assert params["teams"] == ["a", "b"]
