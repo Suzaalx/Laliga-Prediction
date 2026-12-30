@@ -1,8 +1,7 @@
 import numpy as np
 import pandas as pd
 from typing import Dict, List, Tuple, Optional
-from .dc_model import fit_dc, fit_dc_enhanced
-from scipy.stats import poisson
+from .dc_model import fit_dc, fit_dc_enhanced, expected_goals, outcome_probs, score_matrix
 import matplotlib.pyplot as plt
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import accuracy_score, precision_recall_fscore_support
@@ -10,22 +9,9 @@ import warnings
 warnings.filterwarnings('ignore')
 
 def _probs(params: Dict[str,float], home: str, away: str, max_goals: int=10):
-    # Handle missing teams by using default parameters (0.0)
-    a_h=params.get(f"attack_{home}", 0.0); d_h=params.get(f"defense_{home}", 0.0)
-    a_a=params.get(f"attack_{away}", 0.0); d_a=params.get(f"defense_{away}", 0.0)
-    ha=params["home_adv"]; rho=params["rho"]
-    lh=np.exp(a_h - d_a + ha); la=np.exp(a_a - d_h)
-    ph=poisson.pmf(np.arange(0,max_goals+1),lh); pa=poisson.pmf(np.arange(0,max_goals+1),la)
-    mat=np.outer(ph,pa)
-    for i in (0,1):
-        for j in (0,1):
-            if i==0 and j==0: mat[i,j]*=(1 - lh*la*rho)
-            elif i==0 and j==1: mat[i,j]*=(1 + lh*rho)
-            elif i==1 and j==0: mat[i,j]*=(1 + la*rho)
-            elif i==1 and j==1: mat[i,j]*=(1 - rho)
-    mat/=mat.sum()
-    p_home=np.tril(mat,k=-1).sum(); p_draw=np.trace(mat); p_away=np.triu(mat,k=1).sum()
-    return np.array([p_home,p_draw,p_away])
+    """[P(H), P(D), P(A)]. Raises ValueError if either team was not fitted."""
+    lh, la = expected_goals(params, home, away)
+    return outcome_probs(score_matrix(lh, la, params["rho"], max_goals))
 
 def brier(y_true_onehot: np.ndarray, y_prob: np.ndarray) -> float:
     return float(np.mean(np.sum((y_prob - y_true_onehot)**2, axis=1)))
@@ -33,20 +19,24 @@ def brier(y_true_onehot: np.ndarray, y_prob: np.ndarray) -> float:
 def log_loss(y_true_onehot: np.ndarray, y_prob: np.ndarray, eps: float=1e-12) -> float:
     p=np.clip(y_prob,eps,1-eps); return float(-np.mean(np.sum(y_true_onehot*np.log(p), axis=1)))
 
-def rolling_origin(matches: pd.DataFrame, min_train: int, xi: float, max_goals: int) -> Dict[str,float]:
+def rolling_origin(matches: pd.DataFrame, min_train: int, xi: float, max_goals: int, min_matches_per_team: int = 10) -> Dict[str,float]:
     """Basic rolling origin cross-validation for backward compatibility."""
-    probs=[]; labs=[]
+    probs=[]; labs=[]; skipped=0
     for i in range(min_train, len(matches)):
         train=matches.iloc[:i].copy()
         test=matches.iloc[i:i+1].copy()
-        params=fit_dc(train, xi=xi)
+        params=fit_dc(train, xi=xi, min_matches_per_team=min_matches_per_team)
         row = test.iloc[0]
-        pr = _probs(params, row["HomeTeam"], row["AwayTeam"], max_goals=max_goals)
+        try:
+            pr = _probs(params, row["HomeTeam"], row["AwayTeam"], max_goals=max_goals)
+        except ValueError:
+            skipped += 1  # a team with no fitted parameters; not scored
+            continue
         probs.append(pr)
         labs.append({"H":0,"D":1,"A":2}[test.iloc[0]["FTR"]])
     y_prob=np.vstack(probs); y_true=np.zeros_like(y_prob); 
     for i,lab in enumerate(labs): y_true[i,lab]=1
-    return {"n":len(labs), "log_loss":log_loss(y_true,y_prob), "brier":brier(y_true,y_prob)}
+    return {"n":len(labs), "skipped_unfitted":skipped, "log_loss":log_loss(y_true,y_prob), "brier":brier(y_true,y_prob)}
 
 def enhanced_rolling_origin(
     matches: pd.DataFrame, 
@@ -62,8 +52,6 @@ def enhanced_rolling_origin(
     if enhanced_params is None:
         enhanced_params = {
             'decay_type': 'exponential',
-            'venue_effects': None,
-            'use_enhanced_corr': True,
             'regularization': 0.01
         }
     
@@ -71,6 +59,7 @@ def enhanced_rolling_origin(
     all_labels = []
     all_dates = []
     fold_metrics = []
+    skipped_unfitted = 0
     
     # Ensure matches are sorted by date
     matches = matches.sort_values('Date').reset_index(drop=True)
@@ -94,7 +83,11 @@ def enhanced_rolling_origin(
             fold_dates = []
             
             for _, row in test.iterrows():
-                pr = _probs(params, row["HomeTeam"], row["AwayTeam"], max_goals=max_goals)
+                try:
+                    pr = _probs(params, row["HomeTeam"], row["AwayTeam"], max_goals=max_goals)
+                except ValueError:
+                    skipped_unfitted += 1  # team not in the fitted model; not scored
+                    continue
                 fold_probs.append(pr)
                 fold_labels.append({"H": 0, "D": 1, "A": 2}[row["FTR"]])
                 fold_dates.append(row["Date"])
@@ -157,6 +150,7 @@ def enhanced_rolling_origin(
     return {
         'n_predictions': len(y_true_labels),
         'n_folds': len(fold_metrics),
+        'skipped_unfitted': skipped_unfitted,
         'overall_metrics': {
             'accuracy': overall_accuracy,
             'brier_score': overall_brier,

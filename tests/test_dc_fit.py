@@ -1,0 +1,64 @@
+"""The fit recovers known parameters from data simulated by the model itself."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from laliga_pipeline.dc_model import fit_dc_enhanced, predict_match, score_matrix
+
+
+def _simulate(n_teams=8, rounds=12, home_adv=0.3, rho=-0.1, seed=0):
+    rng = np.random.default_rng(seed)
+    teams = [f"t{i}" for i in range(n_teams)]
+    atk = rng.normal(0, 0.35, n_teams); atk -= atk.mean()
+    dfn = rng.normal(0, 0.35, n_teams); dfn -= dfn.mean()
+    rows, day = [], pd.Timestamp("2020-08-01")
+    for _ in range(rounds):
+        for h in range(n_teams):
+            for a in range(n_teams):
+                if h == a:
+                    continue
+                lh = np.exp(atk[h] - dfn[a] + home_adv)
+                la = np.exp(atk[a] - dfn[h])
+                m = score_matrix(lh, la, rho, max_goals=10).ravel()
+                k = rng.choice(m.size, p=m)
+                hg, ag = divmod(k, 11)
+                rows.append((day, teams[h], teams[a], hg, ag))
+                day += pd.Timedelta(days=1)
+    df = pd.DataFrame(rows, columns=["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"])
+    return df, dict(zip(teams, atk)), dict(zip(teams, dfn))
+
+
+def test_fit_recovers_simulated_parameters():
+    df, atk, dfn = _simulate()
+    p = fit_dc_enhanced(df, xi=0.0, min_matches_per_team=1)
+    assert p["converged"]
+    assert p["home_adv"] == pytest.approx(0.3, abs=0.06)
+    assert p["rho"] == pytest.approx(-0.1, abs=0.08)
+    est_atk = np.array([p[f"attack_{t}"] for t in atk])
+    assert np.corrcoef(est_atk, list(atk.values()))[0, 1] > 0.9
+    est_dfn = np.array([p[f"defense_{t}"] for t in dfn])
+    assert np.corrcoef(est_dfn, list(dfn.values()))[0, 1] > 0.9
+
+
+def test_fit_is_deterministic():
+    df, _, _ = _simulate(n_teams=4, rounds=4)
+    a = fit_dc_enhanced(df, xi=0.001, min_matches_per_team=1)
+    b = fit_dc_enhanced(df, xi=0.001, min_matches_per_team=1)
+    assert a == b
+
+
+def test_fitted_strong_team_is_favoured_both_ways():
+    df, atk, dfn = _simulate()
+    p = fit_dc_enhanced(df, xi=0.0, min_matches_per_team=1)
+    strength = {t: atk[t] + dfn[t] for t in atk}
+    best, worst = max(strength, key=strength.get), min(strength, key=strength.get)
+    _, s = predict_match(p, best, worst)
+    assert s["home_win"] > s["away_win"]
+    _, s = predict_match(p, worst, best)
+    assert s["away_win"] > s["home_win"]
+
+
+def test_too_few_matches_raises_instead_of_fitting_nothing():
+    df, _, _ = _simulate(n_teams=4, rounds=1)
+    with pytest.raises(ValueError):
+        fit_dc_enhanced(df, min_matches_per_team=100)

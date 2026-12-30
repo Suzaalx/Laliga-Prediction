@@ -10,5 +10,5 @@ def test_rolling_origin_metrics():
         "FTAG":[0,1,1,1,1],
         "FTR":["H","H","A","D","H"]
     })
-    m = rolling_origin(d, min_train=3, xi=0.001, max_goals=6)
-    assert m["n"] == 2 and m["log_loss"] > 0
+    m = rolling_origin(d, min_train=3, xi=0.001, max_goals=6, min_matches_per_team=1)
+    assert m["n"] == 2 and m["skipped_unfitted"] == 0 and m["log_loss"] > 0

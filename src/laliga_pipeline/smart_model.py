@@ -1,5 +1,6 @@
 """Smart model management with caching and incremental updates."""
 
+import numpy as np
 import pandas as pd
 from typing import Dict, Optional, Tuple
 from pathlib import Path
@@ -22,14 +23,12 @@ class SmartDixonColesModel:
         self.current_model = None
         self.current_params = None
         self.model_config = {
-            'xi': 0.003,  # Increased for better recent match weighting
+            # Not tuned yet: xi and regularisation are chosen on a validation
+            # window in the evaluation phase.
+            'xi': 0.003,
             'decay_type': 'exponential',
-            'venue_effects': None,
-            'use_enhanced_corr': True,
-            'regularization': 0.005,  # Reduced for less aggressive regularization
-            'min_matches_per_team': 10,  # Minimum matches required per team
-            'form_window': 6,  # Recent form consideration window
-            'home_advantage_boost': 1.15  # Enhanced home advantage factor
+            'regularization': 0.005,
+            'min_matches_per_team': 10,
         }
         
     def get_or_train_model(self, force_retrain: bool = False, 
@@ -62,17 +61,7 @@ class SmartDixonColesModel:
         logger.info("Training new Dixon-Coles model...")
         start_time = datetime.now()
         
-        params = fit_dc_enhanced(
-            matches,
-            xi=self.model_config['xi'],
-            decay_type=self.model_config['decay_type'],
-            venue_effects=self.model_config['venue_effects'],
-            use_enhanced_corr=self.model_config['use_enhanced_corr'],
-            regularization=self.model_config['regularization'],
-            min_matches_per_team=self.model_config['min_matches_per_team'],
-            form_window=self.model_config['form_window'],
-            home_advantage_boost=self.model_config['home_advantage_boost']
-        )
+        params = fit_dc_enhanced(matches, **self.model_config)
         
         training_time = (datetime.now() - start_time).total_seconds()
         logger.info(f"Model training completed in {training_time:.2f} seconds")
@@ -95,8 +84,7 @@ class SmartDixonColesModel:
         }
         
         logger.info(f"Model cached with key: {model_key}")
-        logger.info(f"Quick evaluation - Accuracy: {performance.get('accuracy', 'N/A'):.3f}, "
-                   f"Log Loss: {performance.get('log_loss', 'N/A'):.3f}")
+        logger.info("In-sample check on last %s matches: %s", performance.get('test_matches'), performance)
         
         return self.current_model
     
@@ -111,55 +99,33 @@ class SmartDixonColesModel:
         test_data = matches.iloc[-test_size:].copy()
         
         correct_predictions = 0
-        total_log_loss = 0
-        
+        total_log_loss = 0.0
+        scored = 0
+        skipped = 0
+        outcome_index = {'H': 0, 'D': 1, 'A': 2}
+
         for _, row in test_data.iterrows():
             try:
-                # Get prediction probabilities
-                home_goals, away_goals = predict_match(
-                    params, row['HomeTeam'], row['AwayTeam']
-                )
-                
-                # Convert to match outcome probabilities
-                prob_home = sum(home_goals[i] * away_goals[j] 
-                               for i in range(len(home_goals)) 
-                               for j in range(len(away_goals)) if i > j)
-                prob_draw = sum(home_goals[i] * away_goals[i] 
-                               for i in range(min(len(home_goals), len(away_goals))))
-                prob_away = sum(home_goals[i] * away_goals[j] 
-                               for i in range(len(home_goals)) 
-                               for j in range(len(away_goals)) if i < j)
-                
-                # Normalize probabilities
-                total_prob = prob_home + prob_draw + prob_away
-                if total_prob > 0:
-                    prob_home /= total_prob
-                    prob_draw /= total_prob
-                    prob_away /= total_prob
-                else:
-                    prob_home = prob_draw = prob_away = 1/3
-                
-                # Check prediction accuracy
-                predicted_outcome = max([(prob_home, 'H'), (prob_draw, 'D'), (prob_away, 'A')])[1]
-                if predicted_outcome == row['FTR']:
-                    correct_predictions += 1
-                
-                # Calculate log loss contribution
-                actual_probs = {'H': prob_home, 'D': prob_draw, 'A': prob_away}
-                actual_prob = actual_probs[row['FTR']]
-                total_log_loss -= np.log(max(actual_prob, 1e-12))
-                
-            except Exception as e:
-                logger.warning(f"Error in quick evaluation for match {row['HomeTeam']} vs {row['AwayTeam']}: {e}")
+                _, summary = predict_match(params, row['HomeTeam'], row['AwayTeam'])
+            except ValueError:
+                skipped += 1  # team not in the fitted model
                 continue
-        
-        accuracy = correct_predictions / len(test_data) if len(test_data) > 0 else 0
-        avg_log_loss = total_log_loss / len(test_data) if len(test_data) > 0 else float('inf')
-        
+            probs = np.array([summary['home_win'], summary['draw'], summary['away_win']])
+            actual = outcome_index[row['FTR']]
+            correct_predictions += int(np.argmax(probs) == actual)
+            total_log_loss -= np.log(max(probs[actual], 1e-12))
+            scored += 1
+
+        if scored == 0:
+            return {'test_matches': 0, 'skipped_unfitted': skipped}
+
         return {
-            'accuracy': accuracy,
-            'log_loss': avg_log_loss,
-            'test_matches': len(test_data),
+            # In-sample: params were fitted on data that includes these matches.
+            'in_sample': True,
+            'accuracy': correct_predictions / scored,
+            'log_loss': total_log_loss / scored,
+            'test_matches': scored,
+            'skipped_unfitted': skipped,
             'evaluation_date': datetime.now().isoformat()
         }
     
@@ -168,27 +134,9 @@ class SmartDixonColesModel:
         if self.current_params is None:
             raise ValueError("No model loaded. Call get_or_train_model() first.")
         
-        home_goals, away_goals = predict_match(self.current_params, home_team, away_team)
-        
-        # Convert to match outcome probabilities
-        prob_home = sum(home_goals[i] * away_goals[j] 
-                       for i in range(len(home_goals)) 
-                       for j in range(len(away_goals)) if i > j)
-        prob_draw = sum(home_goals[i] * away_goals[i] 
-                       for i in range(min(len(home_goals), len(away_goals))))
-        prob_away = sum(home_goals[i] * away_goals[j] 
-                       for i in range(len(home_goals)) 
-                       for j in range(len(away_goals)) if i < j)
-        
-        # Normalize probabilities
-        total_prob = prob_home + prob_draw + prob_away
-        if total_prob > 0:
-            prob_home /= total_prob
-            prob_draw /= total_prob
-            prob_away /= total_prob
-        else:
-            prob_home = prob_draw = prob_away = 1/3
-        
+        _, summary = predict_match(self.current_params, home_team, away_team)
+        prob_home, prob_draw, prob_away = summary['home_win'], summary['draw'], summary['away_win']
+
         return {
             'home_team': home_team,
             'away_team': away_team,

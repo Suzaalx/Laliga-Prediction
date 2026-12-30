@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Iterable
 import pandas as pd
 from .data_schema import MatchSchema, UpcomingFixtureSchema
-from .names import normalize_team
+from .teams import canonical_team
 
 def _parse_dates(s: pd.Series) -> pd.Series:
     # Modern pandas datetime parsing without deprecated parameters
@@ -25,8 +25,8 @@ def load_all(data_dir: Path) -> pd.DataFrame:
         df = pd.read_csv(f)
         df = MatchSchema.validate(df)  # validate structure
         df["Date"] = _parse_dates(df["Date"])
-        df["HomeTeam"] = df["HomeTeam"].map(normalize_team)
-        df["AwayTeam"] = df["AwayTeam"].map(normalize_team)
+        df["HomeTeam"] = df["HomeTeam"].map(canonical_team)
+        df["AwayTeam"] = df["AwayTeam"].map(canonical_team)
         df = df.dropna(subset=["Date","HomeTeam","AwayTeam","FTHG","FTAG"])
         df["FTR"] = df["FTR"].fillna(df.apply(lambda r: "H" if r.FTHG>r.FTAG else ("A" if r.FTHG<r.FTAG else "D"), axis=1))
         df["Season"] = df["Date"].apply(_infer_season)
@@ -45,8 +45,8 @@ def load_upcoming_fixtures(data_dir: Path) -> pd.DataFrame:
         df = pd.read_csv(f)
         df = UpcomingFixtureSchema.validate(df)  # validate structure for upcoming fixtures
         df["Date"] = _parse_dates(df["Date"])
-        df["HomeTeam"] = df["HomeTeam"].map(normalize_team)
-        df["AwayTeam"] = df["AwayTeam"].map(normalize_team)
+        df["HomeTeam"] = df["HomeTeam"].map(canonical_team)
+        df["AwayTeam"] = df["AwayTeam"].map(canonical_team)
         # Don't drop rows with null goals for upcoming fixtures
         df = df.dropna(subset=["Date","HomeTeam","AwayTeam"])
         df["Season"] = df["Date"].apply(_infer_season)

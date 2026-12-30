@@ -163,4 +163,4 @@ dump.rdb
 *.model
 
 # Predictions output
-predictions_output.txt
+predictions_output.txt.venv/
