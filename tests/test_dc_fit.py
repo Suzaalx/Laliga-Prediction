@@ -136,3 +136,16 @@ def test_matches_penaltyblog_probabilities():
     w = np.ones(len(df))
     args = (h, a, df.FTHG.values, df.FTAG.values, w, len(teams))
     assert _neg_log_lik(ov, *args) <= _neg_log_lik(pbv, *args) + 1e-6
+
+
+def test_prior_team_without_matches_sits_at_prior_and_data_overrides_it():
+    df, atk, dfn = _simulate(n_teams=6, rounds=6)
+    p = fit_dc_enhanced(df, xi=0.0, min_matches_per_team=1, prior={"new": (-0.4, -0.3)},
+                        prior_weight=50.0)
+    assert p["attack_new"] == pytest.approx(-0.4, abs=0.02)
+    assert p["defense_new"] == pytest.approx(-0.3, abs=0.02)
+    # A team with plenty of data is barely moved by a weak prior.
+    free = fit_dc_enhanced(df, xi=0.0, min_matches_per_team=1)
+    pulled = fit_dc_enhanced(df, xi=0.0, min_matches_per_team=1, prior={"t0": (2.0, 2.0)},
+                             prior_weight=0.5)
+    assert abs(pulled["attack_t0"] - free["attack_t0"]) < 0.1

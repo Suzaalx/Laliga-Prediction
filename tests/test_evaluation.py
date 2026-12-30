@@ -154,3 +154,28 @@ def test_walk_forward_real_forecasters_produce_valid_probabilities():
         p = res[name][["pH", "pD", "pA"]].dropna().to_numpy()
         assert len(p) > 0
         assert np.allclose(p.sum(axis=1), 1) and (p >= 0).all()
+
+
+def test_pi_ratings_and_boosted_features_are_pre_match():
+    from laliga_pipeline.boosted import build_features
+
+    m = _league()
+    base = build_features(m, 10, 60)
+    k = 50
+    m2 = m.copy()
+    m2.loc[k, ["FTHG", "FTAG", "FTR"]] = [7, 0, "H"]
+    pert = build_features(m2, 10, 60)
+    pd.testing.assert_frame_equal(base.loc[:k], pert.loc[:k])
+    assert not base.loc[k + 1:, ["pi_home", "pi_away"]].equals(pert.loc[k + 1:, ["pi_home", "pi_away"]])
+
+
+def test_rest_features_count_only_earlier_matches():
+    from laliga_pipeline.ratings import rest_features
+
+    m = pd.DataFrame({"Date": pd.to_datetime(["2020-01-01", "2020-01-04", "2020-01-20", "2020-01-21"]),
+                      "HomeTeam": ["a", "b", "a", "c"], "AwayTeam": ["b", "a", "c", "b"]})
+    r = rest_features(m)
+    assert list(r["rest_home"]) == [14, 3, 14, 1]    # a: first; b: 3 days; a: 16 days -> cap 14; c: played 01-20
+    assert r.loc[3, "rest_away"] == 14               # b last played 01-04, 17 days earlier
+    assert r.loc[1, "n14_away"] == 1                 # a played once in the previous 14 days
+    assert r.loc[0, "n14_home"] == 0

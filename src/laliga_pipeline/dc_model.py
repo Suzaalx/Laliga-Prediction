@@ -161,6 +161,8 @@ def fit_dc_enhanced(
     regularization: float = 0.0,
     min_matches_per_team: int = 10,
     init: Optional[Dict] = None,
+    prior: Optional[Dict[str, Tuple[float, float]]] = None,
+    prior_weight: float = 0.0,
 ) -> Dict:
     """Fit Dixon-Coles by weighted maximum likelihood.
 
@@ -168,16 +170,20 @@ def fit_dc_enhanced(
     min_matches_per_team matches are excluded from the fit (and so cannot be
     predicted); the returned dict lists the teams that were fitted.
     init: a previous fit to warm-start from (teams it lacks start at 0).
+    prior: {team: (attack, defence)} centres for a quadratic penalty with
+        strength prior_weight (e.g. newly promoted teams). These teams are fitted
+        whatever their match count; with no matches they sit at the prior.
     """
+    prior = prior or {}
     counts = pd.concat([df["HomeTeam"], df["AwayTeam"]]).value_counts()
-    keep = counts[counts >= min_matches_per_team].index
+    keep = set(counts[counts >= min_matches_per_team].index) | set(prior)
     d = df[df["HomeTeam"].isin(keep) & df["AwayTeam"].isin(keep)]
     if d.empty:
         raise ValueError(
             f"no matches left after requiring {min_matches_per_team} matches per team"
         )
 
-    teams = np.sort(np.unique(np.r_[d["HomeTeam"].values, d["AwayTeam"].values]))
+    teams = np.sort(np.unique(np.r_[d["HomeTeam"].values, d["AwayTeam"].values, list(prior)]))
     idx = {t: i for i, t in enumerate(teams)}
     home_i = d["HomeTeam"].map(idx).values
     away_i = d["AwayTeam"].map(idx).values
@@ -195,6 +201,9 @@ def fit_dc_enhanced(
         x0[-3] = init.get("intercept", mu0)
         x0[-2], x0[-1] = init.get("home_adv", 0.25), init.get("rho", -0.05)
     log_fact = (gammaln(gh + 1), gammaln(ga + 1))
+    p_idx = np.array([idx[t] for t in prior], dtype=int)
+    p_atk = np.array([prior[t][0] for t in prior], dtype=float)
+    p_dfn = np.array([prior[t][1] for t in prior], dtype=float)
 
     def objective(p):
         val, grad = _nll_and_grad(p, home_i, away_i, gh, ga, w, n, log_fact)
@@ -202,6 +211,18 @@ def fit_dc_enhanced(
             val += regularization * np.sum(p[:2 * n] ** 2)
             grad = grad.copy()
             grad[:2 * n] += 2 * regularization * p[:2 * n]
+        if prior_weight > 0 and len(p_idx):
+            # Penalise the centred parameters, which are what get reported.
+            atk = p[:n] - p[:n].mean()
+            dfn = p[n:2 * n] - p[n:2 * n].mean()
+            ra, rd = atk[p_idx] - p_atk, dfn[p_idx] - p_dfn
+            val += prior_weight * (np.sum(ra ** 2) + np.sum(rd ** 2))
+            ga_ = np.zeros(n); gd_ = np.zeros(n)
+            np.add.at(ga_, p_idx, 2 * prior_weight * ra)
+            np.add.at(gd_, p_idx, 2 * prior_weight * rd)
+            grad = grad.copy()
+            grad[:n] += ga_ - ga_.mean()
+            grad[n:2 * n] += gd_ - gd_.mean()
         return val, grad
 
     bounds = [(None, None)] * (2 * n) + [(-3.0, 3.0), (-1.0, 1.0), (-1.0, 1.0)]
