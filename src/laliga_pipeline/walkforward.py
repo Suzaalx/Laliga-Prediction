@@ -46,25 +46,72 @@ class Forecaster(Protocol):
     def predict(self, train: pd.DataFrame, block: pd.DataFrame) -> np.ndarray: ...
 
 
+def season_teams(matches: pd.DataFrame) -> dict[str, set]:
+    """Participants per season. A season's teams are known before it starts."""
+    return {s: set(g["HomeTeam"]) | set(g["AwayTeam"]) for s, g in matches.groupby("Season")}
+
+
 @dataclass
 class DixonColes:
+    """Dixon-Coles refitted each week.
+
+    new_teams controls teams with too few matches in the training window:
+      "skip"    - no forecast (match excluded)
+      "average" - attack = defence = 0, i.e. an average team
+      "prior"   - newly promoted teams are fitted with a penalty pulling them
+                  towards the mean strength of the teams they replace (from the
+                  previous week's fit), with strength prior_weight.
+    """
     xi: float = 0.0019
     regularization: float = 0.0
     min_matches_per_team: int = 10
     train_days: int = 5 * 365
+    new_teams: str = "skip"
+    prior_weight: float = 0.0
+    teams_by_season: dict | None = None
     name: str = "dixon_coles"
     _prev: dict | None = field(default=None, repr=False)
 
-    def predict(self, train, block):
-        start = block["Date"].min()
+    def _prior(self, season: str, t: pd.DataFrame) -> dict:
+        seasons = sorted(self.teams_by_season)
+        i = seasons.index(season)
+        if i == 0:
+            return {}
+        cur, prev = self.teams_by_season[season], self.teams_by_season[seasons[i - 1]]
+        promoted, relegated = cur - prev, prev - cur
+        ref = self._prev
+        if ref is None or not all(f"attack_{x}" in ref for x in relegated):
+            ref = fit_dc_enhanced(t, xi=self.xi, regularization=self.regularization,
+                                  min_matches_per_team=self.min_matches_per_team)
+        rel = [x for x in relegated if f"attack_{x}" in ref]
+        if not rel:
+            return {}
+        centre = (float(np.mean([ref[f"attack_{x}"] for x in rel])),
+                  float(np.mean([ref[f"defense_{x}"] for x in rel])))
+        return {x: centre for x in promoted}
+
+    def fit(self, train, start, season):
         t = train[train["Date"] >= start - pd.Timedelta(days=self.train_days)]
+        prior = self._prior(season, t) if self.new_teams == "prior" else None
         params = fit_dc_enhanced(t, xi=self.xi, regularization=self.regularization,
-                                 min_matches_per_team=self.min_matches_per_team, init=self._prev)
+                                 min_matches_per_team=self.min_matches_per_team, init=self._prev,
+                                 prior=prior, prior_weight=self.prior_weight)
         self._prev = params
+        return params
+
+    def predict(self, train, block):
+        params = self.fit(train, block["Date"].min(), block["Season"].iloc[0])
         out = np.full((len(block), 3), np.nan)
         for i, (h, a) in enumerate(zip(block["HomeTeam"], block["AwayTeam"])):
+            if self.new_teams == "average":
+                p = dict(params)
+                for x in (h, a):
+                    p.setdefault(f"attack_{x}", 0.0)
+                    p.setdefault(f"defense_{x}", 0.0)
+            else:
+                p = params
             try:
-                lh, la = expected_goals(params, h, a)
+                lh, la = expected_goals(p, h, a)
             except ValueError:
                 continue  # a team without fitted parameters
             out[i] = outcome_probs(score_matrix(lh, la, params["rho"]))

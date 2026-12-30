@@ -7,4 +7,6 @@ python-dateutil==2.9.0
 numpy==1.26.4
 pandas==2.2.2
 pandera==0.18.3
-#Pandera is used to validate DataFrame shape, column types, and value ranges at boundaries, which is an industry‑standard practice for pipeline reliability
+#Pandera is used to validate DataFrame shape, column types, and value ranges at boundaries, which is an industry‑standard practice for pipeline reliabilityxgboost==2.1.3
+scikit-learn==1.5.2
+matplotlib==3.9.2

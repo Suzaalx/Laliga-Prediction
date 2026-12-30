@@ -1,8 +1,10 @@
 """Dixon-Coles model (Dixon & Coles, 1997).
 
 Goals are independent Poisson with
-    lambda_home = exp(attack[home] - defense[away] + home_adv)
-    lambda_away = exp(attack[away] - defense[home])
+    lambda_home = exp(intercept + attack[home] - defense[away] + home_adv)
+    lambda_away = exp(intercept + attack[away] - defense[home])
+Attack and defence are centred at zero (an average team); the intercept carries
+the league's scoring level and is not regularised.
 multiplied by the standard low-score correction tau on the four cells
 0-0, 0-1, 1-0 and 1-1. Matches are weighted by exp(-xi * days_before_last_match).
 
@@ -97,9 +99,9 @@ def _weights(xi: float, dates: pd.Series, decay_type: str = "exponential") -> np
 def _neg_log_lik(params, home_i, away_i, gh, ga, w, n):
     atk = params[:n] - params[:n].mean()
     dfn = params[n:2 * n] - params[n:2 * n].mean()
-    home_adv, rho = params[-2], params[-1]
-    lh = np.exp(atk[home_i] - dfn[away_i] + home_adv)
-    la = np.exp(atk[away_i] - dfn[home_i])
+    mu, home_adv, rho = params[-3], params[-2], params[-1]
+    lh = np.exp(mu + atk[home_i] - dfn[away_i] + home_adv)
+    la = np.exp(mu + atk[away_i] - dfn[home_i])
     ll = (
         poisson.logpmf(gh, lh)
         + poisson.logpmf(ga, la)
@@ -116,9 +118,9 @@ def _nll_and_grad(params, home_i, away_i, gh, ga, w, n, log_fact):
     """
     atk = params[:n] - params[:n].mean()
     dfn = params[n:2 * n] - params[n:2 * n].mean()
-    home_adv, rho = params[-2], params[-1]
-    lh = np.exp(atk[home_i] - dfn[away_i] + home_adv)
-    la = np.exp(atk[away_i] - dfn[home_i])
+    mu, home_adv, rho = params[-3], params[-2], params[-1]
+    lh = np.exp(mu + atk[home_i] - dfn[away_i] + home_adv)
+    la = np.exp(mu + atk[away_i] - dfn[home_i])
 
     lo, hi = rho_bounds(lh, la)
     r = np.clip(rho, lo, hi)
@@ -148,7 +150,7 @@ def _nll_and_grad(params, home_i, away_i, gh, ga, w, n, log_fact):
 
     g_atk = np.bincount(home_i, g_h, n) + np.bincount(away_i, g_a, n)
     g_dfn = -np.bincount(away_i, g_h, n) - np.bincount(home_i, g_a, n)
-    grad = np.r_[g_atk - g_atk.mean(), g_dfn - g_dfn.mean(), g_h.sum(), g_r.sum()]
+    grad = np.r_[g_atk - g_atk.mean(), g_dfn - g_dfn.mean(), g_h.sum() + g_a.sum(), g_h.sum(), g_r.sum()]
     return -np.sum(w * ll), -grad
 
 
@@ -159,6 +161,8 @@ def fit_dc_enhanced(
     regularization: float = 0.0,
     min_matches_per_team: int = 10,
     init: Optional[Dict] = None,
+    prior: Optional[Dict[str, Tuple[float, float]]] = None,
+    prior_weight: float = 0.0,
 ) -> Dict:
     """Fit Dixon-Coles by weighted maximum likelihood.
 
@@ -166,16 +170,20 @@ def fit_dc_enhanced(
     min_matches_per_team matches are excluded from the fit (and so cannot be
     predicted); the returned dict lists the teams that were fitted.
     init: a previous fit to warm-start from (teams it lacks start at 0).
+    prior: {team: (attack, defence)} centres for a quadratic penalty with
+        strength prior_weight (e.g. newly promoted teams). These teams are fitted
+        whatever their match count; with no matches they sit at the prior.
     """
+    prior = prior or {}
     counts = pd.concat([df["HomeTeam"], df["AwayTeam"]]).value_counts()
-    keep = counts[counts >= min_matches_per_team].index
+    keep = set(counts[counts >= min_matches_per_team].index) | set(prior)
     d = df[df["HomeTeam"].isin(keep) & df["AwayTeam"].isin(keep)]
     if d.empty:
         raise ValueError(
             f"no matches left after requiring {min_matches_per_team} matches per team"
         )
 
-    teams = np.sort(np.unique(np.r_[d["HomeTeam"].values, d["AwayTeam"].values]))
+    teams = np.sort(np.unique(np.r_[d["HomeTeam"].values, d["AwayTeam"].values, list(prior)]))
     idx = {t: i for i, t in enumerate(teams)}
     home_i = d["HomeTeam"].map(idx).values
     away_i = d["AwayTeam"].map(idx).values
@@ -184,23 +192,40 @@ def fit_dc_enhanced(
     w = _weights(xi, d["Date"], decay_type)
     n = len(teams)
 
-    x0 = np.r_[np.zeros(2 * n), 0.25, -0.05]
+    mu0 = float(np.log(max((gh.mean() + ga.mean()) / 2, 0.1)))
+    x0 = np.r_[np.zeros(2 * n), mu0, 0.25, -0.05]
     if init is not None:
         for i, t in enumerate(teams):
             x0[i] = init.get(f"attack_{t}", 0.0)
             x0[n + i] = init.get(f"defense_{t}", 0.0)
+        x0[-3] = init.get("intercept", mu0)
         x0[-2], x0[-1] = init.get("home_adv", 0.25), init.get("rho", -0.05)
     log_fact = (gammaln(gh + 1), gammaln(ga + 1))
+    p_idx = np.array([idx[t] for t in prior], dtype=int)
+    p_atk = np.array([prior[t][0] for t in prior], dtype=float)
+    p_dfn = np.array([prior[t][1] for t in prior], dtype=float)
 
     def objective(p):
         val, grad = _nll_and_grad(p, home_i, away_i, gh, ga, w, n, log_fact)
         if regularization > 0:
-            val += regularization * np.sum(p[:-2] ** 2)
+            val += regularization * np.sum(p[:2 * n] ** 2)
             grad = grad.copy()
-            grad[:-2] += 2 * regularization * p[:-2]
+            grad[:2 * n] += 2 * regularization * p[:2 * n]
+        if prior_weight > 0 and len(p_idx):
+            # Penalise the centred parameters, which are what get reported.
+            atk = p[:n] - p[:n].mean()
+            dfn = p[n:2 * n] - p[n:2 * n].mean()
+            ra, rd = atk[p_idx] - p_atk, dfn[p_idx] - p_dfn
+            val += prior_weight * (np.sum(ra ** 2) + np.sum(rd ** 2))
+            ga_ = np.zeros(n); gd_ = np.zeros(n)
+            np.add.at(ga_, p_idx, 2 * prior_weight * ra)
+            np.add.at(gd_, p_idx, 2 * prior_weight * rd)
+            grad = grad.copy()
+            grad[:n] += ga_ - ga_.mean()
+            grad[n:2 * n] += gd_ - gd_.mean()
         return val, grad
 
-    bounds = [(None, None)] * (2 * n) + [(-1.0, 1.0), (-1.0, 1.0)]
+    bounds = [(None, None)] * (2 * n) + [(-3.0, 3.0), (-1.0, 1.0), (-1.0, 1.0)]
     res = minimize(objective, x0, jac=True, method="L-BFGS-B", bounds=bounds,
                    options={"maxiter": 5000, "ftol": 1e-12, "gtol": 1e-8})
     if not res.success:
@@ -212,6 +237,7 @@ def fit_dc_enhanced(
 
     out = {f"attack_{t}": float(x[i]) for i, t in enumerate(teams)}
     out.update({f"defense_{t}": float(x[n + i]) for i, t in enumerate(teams)})
+    out["intercept"] = float(x[-3])
     out["home_adv"] = float(x[-2])
     out["rho"] = float(x[-1])
     out["teams"] = teams.tolist()
@@ -225,8 +251,9 @@ def fit_dc_enhanced(
 
 def expected_goals(model: Dict, home_team: str, away_team: str) -> Tuple[float, float]:
     try:
-        lh = np.exp(model[f"attack_{home_team}"] - model[f"defense_{away_team}"] + model["home_adv"])
-        la = np.exp(model[f"attack_{away_team}"] - model[f"defense_{home_team}"])
+        mu = model.get("intercept", 0.0)
+        lh = np.exp(mu + model[f"attack_{home_team}"] - model[f"defense_{away_team}"] + model["home_adv"])
+        la = np.exp(mu + model[f"attack_{away_team}"] - model[f"defense_{home_team}"])
     except KeyError as e:
         raise ValueError(f"Team not found in model: {e}") from None
     return float(lh), float(la)
