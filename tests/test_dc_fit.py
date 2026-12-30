@@ -80,12 +80,12 @@ def test_analytic_gradient_matches_finite_differences():
     lf = (gammaln(gh + 1), gammaln(ga + 1))
     rng = np.random.default_rng(3)
     for _ in range(5):
-        p = np.r_[rng.normal(0, 0.3, 2 * n), 0.3, rng.uniform(-0.15, 0.1)]
+        p = np.r_[rng.normal(0, 0.3, 2 * n), rng.normal(0.1, 0.1), 0.3, rng.uniform(-0.15, 0.1)]
         val, grad = _nll_and_grad(p, h, a, gh, ga, w, n, lf)
         assert val == pytest.approx(_neg_log_lik(p, h, a, gh, ga, w, n), rel=1e-10)
         num = approx_fprime(p, lambda q: _neg_log_lik(q, h, a, gh, ga, w, n), 1e-7)
         # Compare the gradient projected onto the identifiable (zero-mean) directions.
-        proj = lambda g: np.r_[g[:n] - g[:n].mean(), g[n:2*n] - g[n:2*n].mean(), g[-2:]]  # noqa: E731
+        proj = lambda g: np.r_[g[:n] - g[:n].mean(), g[n:2*n] - g[n:2*n].mean(), g[-3:]]  # noqa: E731
         assert np.allclose(proj(grad), proj(num), atol=1e-4)
 
 
@@ -119,4 +119,20 @@ def test_matches_penaltyblog_probabilities():
                 g = m.predict(h, a, max_goals=15)
                 worst = max(worst, abs(s["home_win"] - g.home_win), abs(s["draw"] - g.draw),
                             abs(s["away_win"] - g.away_win))
-    assert worst < 2e-3
+    # penaltyblog stops at a slightly lower likelihood on real data (see
+    # docs/CROSSCHECK.md), so allow small probability differences...
+    assert worst < 1e-2
+    # ...but our optimum must be at least as good under the same likelihood.
+    from laliga_pipeline.dc_model import _neg_log_lik
+
+    P = m.get_params()
+    teams = ours["teams"]
+    idx = {t: i for i, t in enumerate(teams)}
+    h, a = df.HomeTeam.map(idx).values, df.AwayTeam.map(idx).values
+    at = np.array([P[f"attack_{t}"] for t in teams]); de = np.array([P[f"defence_{t}"] for t in teams])
+    pbv = np.r_[at - at.mean(), -(de - de.mean()), at.mean() + de.mean(), P["home_advantage"], P["rho"]]
+    ov = np.r_[[ours[f"attack_{t}"] for t in teams], [ours[f"defense_{t}"] for t in teams],
+               ours["intercept"], ours["home_adv"], ours["rho"]]
+    w = np.ones(len(df))
+    args = (h, a, df.FTHG.values, df.FTAG.values, w, len(teams))
+    assert _neg_log_lik(ov, *args) <= _neg_log_lik(pbv, *args) + 1e-6
